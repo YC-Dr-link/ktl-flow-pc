@@ -139,3 +139,34 @@ test('결과를 새 양식으로 사용해도 이전 확인자를 현재 출처�
   const sheet = (await openXlsx(second.bytes)).sheets['출처'];
   assert.equal(sheet.cell('R2'), 'SYNTH-NEW');
 });
+
+test('동시에 만든 결과의 확인자는 섞이지 않고 원본·해시·차트는 변하지 않는다', async () => {
+  const files = toList(loadSample()), analysis = analyze(files);
+  const before = files.map(f => createHash('sha256').update(f.bytes).digest('hex'));
+  const actors = ['SYNTH-A', 'SYNTH-B'];
+  const outputs = await Promise.all(actors.map(confirmedBy => buildXlsx(template, analysis.result, analysis.summaries, {}, config, { files, analysis, confirmedAt: stamp, confirmedBy })));
+  const books = await Promise.all(outputs.map(({ bytes }) => openXlsx(bytes)));
+  for (const [i, book] of books.entries()) {
+    Object.values(analysis.slots).forEach((slot, j) => {
+      assert.equal(book.sheets['출처'].cell(`R${j + 2}`), actors[i]);
+      assert.equal(book.sheets['출처'].cell(`B${j + 2}`), before[slot.fileIndex]);
+    });
+  }
+  for (const name of config.sheetNames) assert.equal(await books[0].read(books[0].sheetPaths[name]), await books[1].read(books[1].sheetPaths[name]));
+  for (const part of ['xl/charts/chart1.xml', 'xl/charts/chart2.xml']) assert.equal(await books[0].read(part), await books[1].read(part));
+  assert.deepEqual(files.map(f => createHash('sha256').update(f.bytes).digest('hex')), before);
+});
+
+test('수식·XML 특수문자와 80자 확인자는 출처 전체 행에서 안전하게 왕복한다', async () => {
+  const files = toList(loadSample()), analysis = analyze(files);
+  for (const confirmedBy of ['=HYPERLINK("https://example.invalid/","<SYNTH & test>")', '😀'.repeat(80), '\u1100\u1161'.repeat(80)]) {
+    const { bytes } = await buildXlsx(template, analysis.result, analysis.summaries, {}, config, { files, analysis, confirmedAt: stamp, confirmedBy });
+    const book = await openXlsx(bytes), sheet = book.sheets['출처'];
+    for (let row = 2; row <= 7; row++) assert.equal(sheet.cell(`R${row}`), confirmedBy.normalize('NFC'));
+    const zip = await JSZip.loadAsync(bytes), doc = parseXml(await zip.file('xl/worksheets/provenance1.xml').async('string'));
+    for (const cell of [...doc.getElementsByTagNameNS('*', 'c')].filter(c => /^R[2-7]$/.test(c.getAttribute('r')))) {
+      assert.equal(cell.getAttribute('t'), 'inlineStr');
+      assert.equal(cell.getElementsByTagNameNS('*', 'f').length, 0);
+    }
+  }
+});
