@@ -14,7 +14,6 @@ async function readCsvFolder(directory) {
     if (entry.kind === 'file' && /\.csv$/i.test(name)) {
       try {
         const file = await entry.getFile();
-        checkCsvSize(file);
         files.set(name, file);
       } catch (error) {
         if (error.name !== 'NotFoundError') throw error;
@@ -373,6 +372,11 @@ export function createFolderWatch({ analyze, load, isSaving, getFiles, getSlots,
   }
 
   return {
+    notifyEdited() {
+      if (!watchSession) return;
+      watchSession.savedFiles = null;
+      watchSession.autoNext = false;
+    },
     // 수동 선택·칸 재배정 뒤에는 이전 자동 반영 안내와 저장 완료 표식을 재사용하지 않는다.
     notifyManualLoad() {
       const session = watchSession;

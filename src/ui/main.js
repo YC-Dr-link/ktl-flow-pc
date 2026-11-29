@@ -17,6 +17,7 @@ import { writeSnapshot } from './saveSnapshot.js';
 import { createPreviousImport } from './previousImport.js';
 import { createUnsavedResult } from './unsavedResult.js';
 import { readCsvSelection } from './csvSelection.js';
+import { saveErrorMessage } from './saveErrorMessage.js';
 
 const $ = (id) => document.getElementById(id);
 const fromBase64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -38,6 +39,7 @@ const readingSelection = () => csvSelection.pending || templateSelection.pending
 function syncSelection() { syncSaveBtn(); syncSaveBlock(); }
 
 function onInputChange() {
+  folderWatch.notifyEdited();
   syncSaveBtn();
   syncSaveBlock();
   syncOptionalBadge();
@@ -373,7 +375,7 @@ async function save() {
     if (error.name === 'AbortError') setMsg('cancelled', '', 'Excel 저장을 취소했습니다.');
     else {
       console.error(error); // 원문은 개발자 도구에만 남긴다 (라이브러리 오류는 영문일 수 있음)
-      setMsg('failed', 'err', 'Excel을 저장하지 못했습니다. 파일과 폴더 권한을 확인해 주세요.');
+      setMsg('failed', 'err', saveErrorMessage(error));
     }
   } finally {
     excelSaving = false;

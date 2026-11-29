@@ -137,3 +137,13 @@ test('최신 기존 기기가 3개뿐이면 지난 완성 기기 대신 나머�
   await element('csvFolderApply').events.click();
   assert.equal(analyze(state.current).result.equipment.serial, 'SYNTH-NEW');
 });
+
+test('저장 후 일반사항을 고치면 재저장 전까지 다음 기기로 자동 전환하지 않는다', async t => {
+  const { state, start, scan, watcher } = setup(t);
+  await start(); watcher.notifySaved(state.current); watcher.notifyEdited();
+  const next = base.map(f => ({ ...replaceInLine(f, 5, SERIAL, 'SYNTH-NEXT'), name: 'next-' + f.name }));
+  state.disk.push(...stamp(next, 100)); await scan(); state.clock += 4000; await scan();
+  assert.equal(state.loads, 0);
+  watcher.notifySaved(state.current); await scan();
+  assert.equal(state.loads, 1);
+});
