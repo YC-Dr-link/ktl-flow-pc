@@ -4,14 +4,17 @@ import { ProvenanceError } from './errors.js';
 import { analyze } from '../core/analyze.js';
 import { decodeBytes, readCsvFile } from '../core/csv.js';
 import { parseXml, setCells, toXml, numToCol } from './sheetXml.js';
+import { confirmerValue, confirmerError } from '../core/confirmer.js';
 
 const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const RAW_COLUMNS = { rep_summary: 'A', rep_source: 'M', lin_summary: 'X', lin_source: 'AJ', sen_summary: 'A', sen_source: 'M' };
 
-export async function prepareProvenance(files, analysis, result, confirmedAt = new Date().toISOString()) {
+export async function prepareProvenance(files, analysis, result, confirmedAt = new Date().toISOString(), confirmedBy) {
   if (files.length < 6 || !analysis?.result) throw new ProvenanceError('출처를 기록하려면 검증된 CSV 6개가 필요합니다.');
   if (!Number.isFinite(Date.parse(confirmedAt))) throw new ProvenanceError('출처 확인 시각이 올바르지 않습니다.');
+  const confirmerProblem = confirmerError(confirmedBy);
+  if (confirmerProblem) throw new ProvenanceError(confirmerProblem);
   const slots = Object.values(analysis.slots);
   if (slots.length !== 6 || new Set(slots.map(s => s.fileIndex)).size !== 6 || slots.some(s => !files[s.fileIndex])) {
     throw new ProvenanceError('출처의 CSV 칸 배정이 올바르지 않습니다.');
@@ -38,7 +41,7 @@ export async function prepareProvenance(files, analysis, result, confirmedAt = n
     };
   }));
   return {
-    rows, confirmedAt, version: TOOL_VERSION,
+    rows, confirmedAt, confirmedBy: confirmerValue(confirmedBy), version: TOOL_VERSION,
     receipt: String(result.equipment.receipt_no), company: String(result.equipment.company),
     originalReceipt: checked.result.equipment.receipt_no, originalCompany: checked.result.equipment.company,
   };
@@ -91,13 +94,13 @@ export async function appendProvenance(zip, provenance, config, generatedAt = ne
     type.setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
     types.documentElement.appendChild(type);
   }
-  const headers = ['원본 파일명', 'SHA-256', '시험 종류', '결과/source', '지정 방식', '원본 행 수', '데이터 행 수', '인코딩', '도구 버전', '생성 시각', '저장 전 확인 시각', '확인 접수번호', '확인 회사명', 'CSV 접수번호', 'CSV 회사명', '판별 근거', '원본 위치'];
+  const headers = ['원본 파일명', 'SHA-256', '시험 종류', '결과/source', '지정 방식', '원본 행 수', '데이터 행 수', '인코딩', '도구 버전', '생성 시각', '저장 전 확인 시각', '확인 접수번호', '확인 회사명', 'CSV 접수번호', 'CSV 회사명', '판별 근거', '원본 위치', '확인자', '확인자 기록 방식'];
   const values = [headers, ...provenance.rows.map(row => {
     const loc = rawLocation(row, config);
     return [row.file.name, row.sha256, row.slot.test, row.slot.format, row.slot.manual ? '수동' : '자동',
       row.parsed.rows.length, row.parsed.data.length, row.parsed.encoding, provenance.version, generatedAt,
       provenance.confirmedAt, provenance.receipt, provenance.company, provenance.originalReceipt, provenance.originalCompany,
-      JSON.stringify(row.evidence), `${loc.sheet}!${loc.column}1`];
+      JSON.stringify(row.evidence), `${loc.sheet}!${loc.column}1`, provenance.confirmedBy, '직접 입력 (신원 인증 없음)'];
   })];
   const doc = parseXml(`<worksheet xmlns="${SHEET_NS}"><dimension ref="A1"/><sheetData/></worksheet>`);
   setCells(doc, Object.fromEntries(values.flatMap((r, i) => r.map((v, j) => [`${numToCol(j + 1)}${i + 1}`, v]))));

@@ -18,6 +18,7 @@ import { createPreviousImport } from './previousImport.js';
 import { createUnsavedResult } from './unsavedResult.js';
 import { readCsvSelection } from './csvSelection.js';
 import { saveErrorMessage } from './saveErrorMessage.js';
+import { createConfirmerForm } from './confirmerForm.js';
 
 const $ = (id) => document.getElementById(id);
 const fromBase64 = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -46,6 +47,7 @@ function onInputChange() {
 }
 const optionalForm = createOptionalForm($('optionalForm'), onInputChange);
 const receiptForm = createReceiptForm($('receiptBox'), onInputChange); // 접수번호 · 회사명 확인 (#23)
+const confirmerForm = createConfirmerForm($('confirmerBox'), onInputChange);
 const previousImport = createPreviousImport({
   onPendingChange: syncSelection,
   currentSerial: () => state.analysis?.result?.equipment.serial,
@@ -57,9 +59,9 @@ const previousImport = createPreviousImport({
     $('prevStatus').classList.toggle('bad', bad);
   },
 });
-const inputsValid = () => receiptForm.valid() && optionalForm.valid();
+const inputsValid = () => receiptForm.valid() && confirmerForm.valid() && optionalForm.valid();
 const savedResult = createUnsavedResult();
-const inputSnapshot = () => JSON.stringify({ receipt: receiptForm.values(), optional: optionalForm.values() });
+const inputSnapshot = () => JSON.stringify({ receipt: receiptForm.values(), optional: optionalForm.values(), confirmedBy: confirmerForm.value() });
 
 // 저장 화면에서 사람이 확인한 접수번호 · 회사명을 넣은 결과. Excel(D2 · D3 · 시트별 B1)과 파일 이름은 이 값을 쓴다
 const confirmedResult = () => {
@@ -87,11 +89,11 @@ const SAVE_BLOCKED = '입력 값에 고칠 곳이 있어 저장할 수 없습니
 const RECEIPT_BLOCKED = '접수번호 · 회사명을 확인해야 저장할 수 있습니다.';
 function goToInvalid(e) {
   e.preventDefault();
-  (receiptForm.firstInvalid() || document.querySelector('#optionalForm [aria-invalid="true"]'))?.focus(); // 첫 오류 칸으로
+  (receiptForm.firstInvalid() || confirmerForm.firstInvalid() || document.querySelector('#optionalForm [aria-invalid="true"]'))?.focus(); // 첫 오류 칸으로
 }
 function syncSaveBlock() {
   const msg = $('saveMsg');
-  const blocked = ['blocked', 'blockedReceipt', 'blockedWatch', 'readingSelection'].includes(msg.dataset.state);
+  const blocked = ['blocked', 'blockedReceipt', 'blockedConfirmer', 'blockedWatch', 'readingSelection'].includes(msg.dataset.state);
   const link = () => h('a', { href: '#saveScreen', onClick: goToInvalid }, '고칠 칸으로');
   if (readingSelection()) {
     const text = csvSelection.pending ? '선택한 CSV를 읽고 있습니다. 확인이 끝나면 저장할 수 있습니다.'
@@ -102,6 +104,8 @@ function syncSaveBlock() {
     if (msg.dataset.state !== 'blockedWatch' || msg.textContent !== watchBlock) setMsg('blockedWatch', 'err', watchBlock);
   } else if (state.screen === 'save' && !receiptForm.valid()) {
     if (msg.dataset.state !== 'blockedReceipt') setMsg('blockedReceipt', 'err', `${RECEIPT_BLOCKED} `, link());
+  } else if (state.screen === 'save' && !confirmerForm.valid()) {
+    if (msg.dataset.state !== 'blockedConfirmer') setMsg('blockedConfirmer', 'err', '확인자를 올바르게 입력해야 저장할 수 있습니다. ', link());
   } else if (state.screen === 'save' && !optionalForm.valid()) {
     if (msg.dataset.state !== 'blocked') setMsg('blocked', 'err', `${SAVE_BLOCKED} `, link()); // 같은 글을 다시 쓰면 role=status가 글자마다 다시 읽는다
   } else if (blocked) {
@@ -113,7 +117,7 @@ const TEMPLATE_KEY = 'm4m5.template';
 const NEED_TEMPLATE = '양식 파일을 먼저 선택하세요.';
 // Excel 양식 상태 줄. 고른 파일이 양식이 아니면 이유를 보이고, 이전에 고른 양식은 그대로 둔다
 function syncTemplate(error = '') {
-  const current = state.template ? `선택한 양식: ${state.template.name}` : NEED_TEMPLATE;
+  const current = state.template ? `선택한 양식: ${state.template.name}${state.template.cacheable === false ? ' · 출처가 있는 결과 파일이므로 이번 실행에서만 사용합니다.' : ''}` : NEED_TEMPLATE;
   $('templateStatus').textContent = error ? `${error} ${state.template ? `지금 쓰는 양식: ${state.template.name}` : NEED_TEMPLATE}` : current;
   $('templateStatus').classList.toggle('bad', Boolean(error));
   $('templateStatus').classList.toggle('picked', !error && Boolean(state.template));
@@ -131,9 +135,14 @@ async function restoreTemplate() {
     const saved = JSON.parse(localStorage.getItem(TEMPLATE_KEY));
     if (!saved) return null;
     const bytes = fromBase64(saved.base64);
-    await checkTemplate(bytes);
-    return { name: String(saved.name), bytes };
+    const { cacheable } = await checkTemplate(bytes);
+    return { name: String(saved.name), bytes, cacheable };
   }, template => {
+    if (template?.cacheable === false) {
+      try { localStorage.removeItem(TEMPLATE_KEY); } catch { /* 저장소가 막힌 경우에도 복원하지 않는다. */ }
+      syncTemplate('출처가 있는 결과 파일은 자동 복원하지 않습니다. 필요한 양식을 다시 선택하세요.');
+      return;
+    }
     if (template) state.template = template;
     syncTemplate();
   }, () => {
@@ -146,12 +155,13 @@ async function onTemplate(file) {
   await templateSelection.run(async () => {
     if (file.size > WORKBOOK_LIMITS.compressed) throw new Error('양식 파일은 25 MB 이하여야 합니다.');
     const bytes = new Uint8Array(await file.arrayBuffer());
-    await checkTemplate(bytes);
-    return { name: file.name, bytes };
+    const { cacheable } = await checkTemplate(bytes);
+    return { name: file.name, bytes, cacheable };
   }, template => {
     state.template = template;
     try {
-      localStorage.setItem(TEMPLATE_KEY, JSON.stringify({ name: template.name, base64: toBase64(template.bytes) }));
+      if (template.cacheable) localStorage.setItem(TEMPLATE_KEY, JSON.stringify({ name: template.name, base64: toBase64(template.bytes) }));
+      else localStorage.removeItem(TEMPLATE_KEY);
     } catch {
       // 저장소가 막혀 있으면 이번 실행에서만 쓴다
     }
@@ -168,7 +178,7 @@ function syncSaveBtn() {
   $('saveBtn').textContent = screen === 'save' ? 'Excel 저장' : 'Excel 만들고 저장';
   $('saveBtn').disabled = excelSaving || readingSelection() || Boolean(watchBlock) || (screen === 'save' ? !inputsValid() : !state.analysis?.result);
   // 저장 시작 때 확인한 값과 실제 출력이 달라지지 않도록 확정 중에는 입력을 잠근다.
-  for (const input of document.querySelectorAll('#optionalForm input, #receiptBox input, #prevInput, #templateInput, #fileInput, #backBtn')) input.disabled = excelSaving;
+  for (const input of document.querySelectorAll('#optionalForm input, #receiptBox input, #confirmerBox input, #prevInput, #templateInput, #fileInput, #backBtn')) input.disabled = excelSaving;
   syncForgetBtn();
 }
 // 상태 낭독. 같은 문구를 연달아 써도 다시 읽히도록 먼저 비우고 잠시 뒤에 쓴다 (스크린리더는 내용이 바뀌어야 읽는다)
@@ -224,6 +234,7 @@ function refresh({ keepReceipt = false } = {}) {
 }
 
 function onPick(slotId, fileIndex) {
+  confirmerForm.reset();
   previousImport.cancel();
   state.assignment = { ...state.assignment, [slotId]: fileIndex };
   const ok = refresh({ keepReceipt: true });
@@ -263,6 +274,7 @@ function syncFormDevice() {
 }
 // 반환: 낭독한 문장 (폴더 감시가 자기 안내를 덧붙일 때 이어 쓴다)
 function load(files) {
+  confirmerForm.reset();
   previousImport.cancel();
   csvSelection.cancel(); // 폴더 반영 등 다른 경로에서 파일을 넣어도 이전 선택이 뒤늦게 덮어쓰지 않는다
   state.files = files;
@@ -306,7 +318,7 @@ function goSave() {
   say(
     receiptForm.problem()
       ? 'Excel 저장 화면입니다. CSV 1행의 접수번호를 확실히 나눌 수 없어 확인이 필요합니다.'
-      : 'Excel 저장 화면입니다. 일반사항 값은 모두 선택이며 비워도 저장할 수 있습니다.',
+      : 'Excel 저장 화면입니다. 확인자를 직접 입력하세요. 나머지 일반사항은 선택입니다.',
   );
 }
 
@@ -341,17 +353,17 @@ async function save() {
   const result = confirmedResult();
   const savingFiles = state.files; // 저장하는 사이 화면이 바뀌어도 「이 파일을 저장함」을 정확히 알리려고 잡아 둔다
   const savingAnalysis = state.analysis;
-  const source = { files: savingFiles, analysis: savingAnalysis, confirmedAt: new Date().toISOString() };
+  const savingInputs = inputSnapshot();
+  const source = { files: savingFiles, analysis: savingAnalysis, confirmedAt: new Date().toISOString(), confirmedBy: confirmerForm.value() };
   // 저장 창이 열려 있거나 Excel을 만드는 사이 폴더에 새 CSV가 들어와 저장이 막혔거나 화면 결과가 바뀌었으면 쓰지 않는다 (PR #28 리뷰)
-  const stale = () => Boolean(watchBlock) || state.files !== savingFiles || state.analysis !== savingAnalysis;
-  const STALE_TEXT = '저장하는 사이 폴더에 새 CSV가 들어와 저장하지 않았습니다. 확인한 뒤 다시 저장하세요. 저장 창에서 고른 자리에 열리지 않는 xlsx가 남았으면 지워도 됩니다.';
+  const stale = () => Boolean(watchBlock) || state.files !== savingFiles || state.analysis !== savingAnalysis || inputSnapshot() !== savingInputs;
+  const STALE_TEXT = '저장하는 사이 CSV 또는 입력 정보가 바뀌어 저장하지 않았습니다. 결과와 확인자를 다시 확인한 뒤 저장하세요. 저장 창에서 고른 자리에 열리지 않는 xlsx가 남았으면 지워도 됩니다.';
   const staleStop = () => {
     setMsg('blockedStale', 'err', STALE_TEXT);
     say(STALE_TEXT);
   };
   const template = state.template.bytes;
   const values = optionalForm.values();
-  const savingInputs = inputSnapshot();
   excelSaving = true;
   syncSaveBtn();
   try {

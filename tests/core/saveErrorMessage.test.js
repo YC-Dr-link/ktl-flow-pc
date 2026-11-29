@@ -11,7 +11,7 @@ import { TOOL_VERSION } from '../../src/version.js';
 test('실제 출처 재검증 실패의 한국어 원인을 저장 안내에 유지한다', async () => {
   const files = toList(loadSample()), analysis = analyze(files);
   files[0] = { ...files[0], bytes: new Uint8Array() };
-  await assert.rejects(prepareProvenance(files, analysis, analysis.result), error => {
+  await assert.rejects(prepareProvenance(files, analysis, analysis.result, undefined, 'SYNTH 확인자'), error => {
     assert.ok(error instanceof ProvenanceError);
     assert.match(saveErrorMessage(error), /CSV가 바뀌었습니다/);
     return true;

@@ -5,6 +5,7 @@ import { parseXml, setCells, toXml, splitRef } from './sheetXml.js';
 import { updateChart } from './chartXml.js';
 import { prepareProvenance, appendProvenance, sourceRawCells, rawLocation } from './provenance.js';
 import { loadWorkbook } from './workbookSafety.js';
+import { ProvenanceError } from './errors.js';
 
 const REL_NS_PATH = 'xl/_rels/workbook.xml.rels';
 
@@ -81,16 +82,18 @@ export async function checkTemplate(bytes, config = defaultConfig) {
   }
   const needed = [...config.sheetNames.map((name) => paths[name]), 'xl/sharedStrings.xml', ...CHART_PARTS];
   if (needed.some((part) => !zip.file(part))) throw new Error('양식의 구조가 맞지 않습니다. 계산식 양식 파일인지 확인하세요.');
+  return { cacheable: !paths['출처'] }; // 결과 파일에는 확인자·원본 데이터가 있으므로 브라우저에 기억하지 않는다.
 }
 
 // templateBytes: 양식 xlsx / result, summaries: analyze() 결과 / optional: 선택 입력 / 반환: { bytes, fileName }
 export async function buildXlsx(templateBytes, result, summaries, optional = {}, config = defaultConfig, source = null) {
   if (!result || !summaries) throw new Error('검증을 통과한 결과가 없어 Excel을 만들 수 없습니다.');
-  const provenance = source ? await prepareProvenance(source.files, source.analysis, result, source.confirmedAt) : null;
+  const provenance = source ? await prepareProvenance(source.files, source.analysis, result, source.confirmedAt, source.confirmedBy) : null;
   const zip = await loadWorkbook(templateBytes);
   const read = (path) => zip.file(path).async('string');
 
   const paths = sheetPaths(await read('xl/workbook.xml'), await read(REL_NS_PATH));
+  if (!provenance && paths['출처']) throw new ProvenanceError('출처가 있는 결과 파일을 양식으로 사용하려면 현재 CSV와 확인자 정보가 필요합니다.');
   const values = cellValues(result, summaries, optional, config);
   if (provenance) {
     for (const row of provenance.rows) {
