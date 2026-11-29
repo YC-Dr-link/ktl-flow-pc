@@ -11,6 +11,20 @@ const currentKeyOf = (descs) => descs.find((d) => d.slot && known(d))?.key ?? nu
 
 const sameBytes = (a, b) => Boolean(a && b) && a.length === b.length && a.every((v, i) => v === b[i]);
 
+// 처음 있던 파일은 최신 기기 한 묶음만 후보로 남긴다. 이후 도착 순서는 planFolder가 유지한다.
+export function latestInitialCandidates(files) {
+  const groups = new Map();
+  for (const file of files) {
+    const d = describeFile(file);
+    if (!d.slot) continue;
+    if (!groups.has(d.key)) groups.set(d.key, { latest: -Infinity, names: [] });
+    const group = groups.get(d.key);
+    group.latest = Math.max(group.latest, file.lastModified ?? 0);
+    group.names.push(file.name);
+  }
+  return new Set([...groups.values()].sort((a, b) => b.latest - a.latest)[0]?.names ?? []);
+}
+
 // 파일 하나: 칸 id(판별 못 하면 null), 기기 열쇠, 교정 시간
 export function describeFile(f, config = defaultConfig) {
   const file = readCsvFile(f.name, f.bytes);

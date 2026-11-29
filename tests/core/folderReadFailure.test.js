@@ -112,3 +112,28 @@ test('폴더의 미처리 CSV 합계가 상한을 넘으면 바이트를 읽지 
   await scan(); assert.equal(reads, 0);
   assert.match(element('csvFolderStatus').textContent, /100 MB/);
 });
+
+test('기존 지난 기기는 제외하고 최신 기기만 반영하며 저장·재시작 뒤 지난 기기로 넘어가지 않는다', async t => {
+  const { state, start, scan, element, watcher } = setup(t, false);
+  const recent = base.map(f => ({ ...replaceInLine(f, 5, SERIAL, 'SYNTH-NEW'), name: 'recent-' + f.name }));
+  state.disk = [...stamp(base, 1), ...stamp(recent, 100)];
+  await start(); state.clock = 4000; await scan();
+  await element('csvFolderApply').events.click();
+  assert.equal(analyze(state.current).result.equipment.serial, 'SYNTH-NEW');
+  watcher.notifySaved(state.current); await scan();
+  assert.equal(state.loads, 1);
+  assert.equal(element('watchNext').hidden, true);
+  element('csvFolderStop').events.click(); await start(); state.clock = 8000; await scan();
+  assert.equal(state.loads, 1); assert.equal(element('csvFolderApply').hidden, true);
+  assert.equal(element('watchNext').hidden, true);
+});
+test('최신 기존 기기가 3개뿐이면 지난 완성 기기 대신 나머지 파일을 기다린다', async t => {
+  const { state, start, scan, element } = setup(t, false);
+  const recent = base.map(f => ({ ...replaceInLine(f, 5, SERIAL, 'SYNTH-NEW'), name: 'recent-' + f.name }));
+  state.disk = [...stamp(base, 1), ...stamp(recent.slice(0, 3), 100)];
+  await start(); state.clock = 4000; await scan();
+  assert.equal(element('csvFolderApply').hidden, true); assert.match(element('csvFolderStatus').textContent, /3\/6/);
+  state.disk.push(...stamp(recent.slice(3), 101)); await scan(); state.clock = 8000; await scan();
+  await element('csvFolderApply').events.click();
+  assert.equal(analyze(state.current).result.equipment.serial, 'SYNTH-NEW');
+});

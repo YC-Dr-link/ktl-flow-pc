@@ -30,9 +30,12 @@ for (const set of ['set_a', 'set_b']) {
     });
     assert.equal(book.sheets[config.sheetNames[0]].cell('I21'), analysis.result.repeatability.value_pct);
     assert.equal(book.sheets[config.sheetNames[0]].cell('I30'), analysis.result.linearity.value_pct);
-    const title = book.sheets.sensitive.cell('AC1');
-    assert.match(title, / m\/s$/);
-    assert.ok((await book.read('xl/charts/chart1.xml')).includes(title));
+    const chart = parseXml(await book.read('xl/charts/chart1.xml'));
+    const title = chart.getElementsByTagName('c:title')[0];
+    assert.equal(title.getElementsByTagName('c:f')[0].textContent, "'일반사항'!$C$35:$C$36");
+    assert.equal(title.getElementsByTagName('c:ptCount')[0].getAttribute('val'), '2');
+    assert.deepEqual([...title.getElementsByTagName('c:v')].map(n => n.textContent), [analysis.result.sensitivity.velocity_30.toFixed(2), 'm/s']);
+    assert.equal(book.sheets[config.sheetNames[0]].cell('C36'), 'm/s');
     assert.equal(book.sheets[config.sheetNames[4]].cell('M14'), '1');
     assert.equal(book.sheets[config.sheetNames[4]].cell('AJ14'), '1');
     assert.equal(book.sheets[config.sheetNames[5]].cell('M14'), '1');

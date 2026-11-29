@@ -1,5 +1,5 @@
 // 장비 출력 폴더를 1초마다 살펴 기존·변경 CSV를 기기별로 묶는다. 첫 6개는 「반영」, 같은 기기 재측정은 「교체할까요?」, 다른 기기는 지금 기기를 저장한 뒤 넘어간다 (PR #22 · #23)
-import { planFolder, touchesCurrent } from '../core/batch.js';
+import { planFolder, touchesCurrent, latestInitialCandidates } from '../core/batch.js';
 import { checkCsvSize, CsvSizeError } from './csvSelection.js';
 
 const $ = (id) => document.getElementById(id);
@@ -193,6 +193,7 @@ export function createFolderWatch({ analyze, load, isSaving, getFiles, getSlots,
     try {
       const files = await readCsvFolder(session.directory);
       if (watchSession !== session) return;
+      if (session.initialStamps === undefined) session.initialStamps = new Map([...files].map(([name, file]) => [name, fileStamp(file)]));
       const changed = changedFiles(session, files);
       changed.reduce((sum, file) => checkCsvSize(file, sum), 0); // 이미 처리한 파일은 합계에서 제외한다.
       const signature = JSON.stringify(changed.map(fileStamp).sort());
@@ -211,9 +212,18 @@ export function createFolderWatch({ analyze, load, isSaving, getFiles, getSlots,
         session.plannedStamps = new Set();
         setText(folderStatus, session.note || '장비 폴더 감시 중 · 새로 저장되거나 변경된 CSV 0/6개');
       } else if (!session.plan && performance.now() - session.stableSince >= STABLE_MS) {
-        const batch = await Promise.all(nonEmpty.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), lastModified: file.lastModified })));
+        let batch = await Promise.all(nonEmpty.map(async (file) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), lastModified: file.lastModified })));
         if (watchSession !== session) return;
         session.incoming = new Map(changed.map((f) => [f.name, f]));
+        if (session.initialStamps !== null) {
+          const initial = batch.filter(f => session.initialStamps.get(f.name) === fileStamp(files.get(f.name)));
+          const keep = latestInitialCandidates(initial);
+          const skip = initial.filter(f => !keep.has(f.name)).map(f => f.name);
+          settle(session, skip);
+          const skipped = new Set(skip);
+          batch = batch.filter(f => !skipped.has(f.name));
+          session.initialStamps = null;
+        }
         session.empties = changed.filter((f) => f.size === 0).map((f) => f.name);
         session.batch = batch;
         replan(session);

@@ -173,8 +173,6 @@ function sensitiveSheet(result, summaries) {
   // 그룹 값은 그룹 첫 행에 (J5, J8, …). 시트 행 = 데이터 행 + 4
   for (const g of result.sensitivity.by_angle) cells[`J${g.rows[0] + 4}`] = g.value_pct;
   cells.J36 = result.sensitivity.value_pct;
-  cells.AC1 = `${formatRounded(result.sensitivity.velocity_30, 2)} m/s`;
-  cells.AD1 = `${formatRounded(result.sensitivity.velocity_70, 2)} m/s`;
   return cells;
 }
 
@@ -195,7 +193,7 @@ export function cellValues(result, summaries, optional, config) {
 // 차트 갱신 값 (EXCEL_MAPPING 4절). 제목은 평균 유속 소수 둘째 자리, Y는 chartAngleOrder 순서 그룹 값
 export function chartValues(result, config) {
   const series = (point, velocity) => ({
-    title: `${formatRounded(velocity, 2)} m/s`,
+    title: formatRounded(velocity, 2),
     yValues: config.chartAngleOrder.map((angle) => result.sensitivity.by_angle.find((g) => g.angle === angle && g.point === point).value_pct),
   });
   return [series('30%', result.sensitivity.velocity_30), series('70%', result.sensitivity.velocity_70)];
