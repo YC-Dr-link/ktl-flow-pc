@@ -25,8 +25,8 @@ const CHART_SHEET = 2; // 차트는 세 번째 시트(sensitive)에 둔다
 const ANGLES = config.chartAngleOrder;
 
 // 시트: 표시 한 칸만 두고 비운다. 값 칸은 도구가 만들어 넣는다
-const sheetXml = (withDrawing) =>
-  `${HEAD}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><dimension ref="${NOTE_CELL}"/><sheetData><row r="1"><c r="${NOTE_CELL}" t="s"><v>0</v></c></row></sheetData>${
+const sheetXml = (withDrawing, general = false) =>
+  `${HEAD}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><dimension ref="${NOTE_CELL}"/><sheetData><row r="1"><c r="${NOTE_CELL}" t="s"><v>0</v></c></row>${general ? '<row r="36"><c r="C36" t="inlineStr"><is><t>m/s</t></is></c></row><row r="40"><c r="C40" t="inlineStr"><is><t>m/s</t></is></c></row>' : ''}</sheetData>${
     withDrawing ? '<drawing r:id="rId1"/>' : ''
   }</worksheet>`;
 
@@ -39,7 +39,8 @@ const numCache = (values) =>
 function chartXml(n) {
   const sheet = `'${sheets[CHART_SHEET]}'`;
   const col = n === 1 ? 'AC' : 'AD';
-  const title = `<c:strRef><c:f>${sheet}!$${col}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>0.00</c:v></c:pt></c:strCache></c:strRef>`;
+  const row = n === 1 ? 35 : 39;
+  const title = `<c:strRef><c:f>'${sheets[0]}'!$C$${row}:$C$${row + 1}</c:f><c:strCache><c:ptCount val="2"/><c:pt idx="0"><c:v>0.00</c:v></c:pt><c:pt idx="1"><c:v>m/s</c:v></c:pt></c:strCache></c:strRef>`;
   return `${HEAD}<c:chartSpace xmlns:c="${NS_CHART}" xmlns:a="${NS_A}" xmlns:r="${NS_REL}"><c:chart><c:title><c:tx>${title}</c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/><c:xVal><c:numRef><c:f>${sheet}!$AB$2:$AB$6</c:f>${numCache(
     ANGLES,
   )}</c:numRef></c:xVal><c:yVal><c:numRef><c:f>${sheet}!$${col}$2:$${col}$6</c:f>${numCache(
@@ -83,7 +84,7 @@ const parts = {
   'xl/charts/chart2.xml': chartXml(2),
 };
 sheets.forEach((_, i) => {
-  parts[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(i === CHART_SHEET);
+  parts[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(i === CHART_SHEET, i === 0);
 });
 
 const zip = new JSZip();

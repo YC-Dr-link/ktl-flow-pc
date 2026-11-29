@@ -1,6 +1,7 @@
 // 한 화면 작업대(왼쪽 넣은 파일, 오른쪽 결과)를 묶는 화면 진입점. 판별·검증·계산은 core의 analyze, Excel은 excel의 buildXlsx를 부르기만 한다
 import { analyze } from '../core/analyze.js';
 import { buildXlsx, checkTemplate, outputFileName } from '../excel/buildXlsx.js';
+import { saveErrorMessage } from './saveErrorMessage.js';
 import { readPreviousGeneral } from '../excel/readPrevious.js';
 import { h, clear } from './dom.js';
 import { renderSlots, resetSlotState } from './slots.js';
@@ -359,7 +360,7 @@ async function save() {
     if (error.name === 'AbortError') setMsg('cancelled', '', 'Excel 저장을 취소했습니다.');
     else {
       console.error(error); // 원문은 개발자 도구에만 남긴다 (라이브러리 오류는 영문일 수 있음)
-      setMsg('failed', 'err', 'Excel을 저장하지 못했습니다. 파일과 폴더 권한을 확인해 주세요.');
+      setMsg('failed', 'err', saveErrorMessage(error));
     }
   } finally {
     excelSaving = false;

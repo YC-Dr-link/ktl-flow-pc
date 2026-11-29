@@ -133,8 +133,7 @@ export async function buildXlsx(templateBytes, result, summaries, optional = {},
   await Promise.all(
     chartValues(result, config).map(async (series, i) => {
       const path = `xl/charts/chart${i + 1}.xml`;
-      const titleReference = `'${config.sheetNames[2].replaceAll("'", "''")}'!$${i === 0 ? 'AC' : 'AD'}$1`;
-      write(path, updateChart(await read(path), series, titleReference));
+      write(path, updateChart(await read(path), series));
     }),
   );
 
